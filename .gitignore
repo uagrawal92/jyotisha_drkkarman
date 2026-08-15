@@ -1,0 +1,10 @@
+# Ignore Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Ignore system files
+.DS_Store
+
+# Ignore generated output folder
+generated/
