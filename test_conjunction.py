@@ -5,7 +5,7 @@ drkkarman_solver.py
 Apparent conjunctions by the direct three-dimensional vector formulation
 of dṛkkarman.
 
-The procedure is in three parts, as described in Section 5.3 of the paper:
+The procedure is in three parts, as described in Section 4.3 of the paper:
 
   1.  the nearest true geocentric conjunction is bracketed by an outward
       scan in steps of one day;
@@ -34,6 +34,8 @@ from geopy.geocoders import Nominatim
 from timezonefinder import TimezoneFinder
 
 import swisseph as swe
+from test_vector_drkkarman import Direct3DVectorDrkkarman
+
 
 ephe_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "ephe"))
 if os.path.isdir(ephe_path):
@@ -200,56 +202,35 @@ class DrkkarmanConjunctionSolver:
     # ------------------------------------------------- apparent coordinates
     def compute_apparent_position(self, lam_deg, beta_deg, lst_deg, jd_ut):
         """
-        Equations (1)-(13).  Returns a dict; 'ok' is False only in the
+        Equations (1)-(13). Returns a dict; 'ok' is False only in the
         degenerate case where the body lies on the horizon reference pole,
         so that N x P vanishes and the observation plane is undefined.
+        Uses Direct3DVectorDrkkarman from test_vector_drkkarman.py for vector math.
         """
         eps = obliquity_rad(jd_ut)
-        lam, beta, lst = (math.radians(lam_deg), math.radians(beta_deg),
-                          math.radians(lst_deg))
-
+        eps_deg = math.degrees(eps)
+        vector_solver = Direct3DVectorDrkkarman(eps_deg=eps_deg, phi_deg=self.phi_deg)
+        res = vector_solver.compute_apparent_position(lam_deg, beta_deg, lst_deg, jd_ut=jd_ut)
+        
+        ok = not math.isnan(res["apparent_longitude_deg"])
+        
+        # We also need to compute P since it's used for altitude_deg.
+        lam, beta = math.radians(lam_deg), math.radians(beta_deg)
         ce, se = math.cos(eps), math.sin(eps)
-
         P_ecl = (math.cos(beta) * math.cos(lam),
                  math.cos(beta) * math.sin(lam),
                  math.sin(beta))
         P = (P_ecl[0],
              P_ecl[1] * ce - P_ecl[2] * se,
              P_ecl[1] * se + P_ecl[2] * ce)
-
-        N = (-math.sin(self.phi_rad) * math.cos(lst),
-             -math.sin(self.phi_rad) * math.sin(lst),
-             math.cos(self.phi_rad))
-
-        M = self.normalize(self.cross(N, P))
-        if M is None:
-            return {"ok": False, "reason": "body at the horizon pole",
-                    "apparent_longitude_deg": float("nan"),
-                    "apparent_latitude_deg": float("nan")}
-
-        K_ecl = (0.0, -se, ce)
-
-        S_app = self.normalize(self.cross(M, K_ecl))
-        if S_app is None:
-            # If M and K_ecl are parallel, the observation plane coincides with the ecliptic.
-            # In this case, the planet lies in the ecliptic, and the apparent position matches the true position.
-            S_app = P
-        else:
-            if self.dot(S_app, P) < 0.0:
-                S_app = (-S_app[0], -S_app[1], -S_app[2])
-
-        S_x = S_app[0]
-        S_y = S_app[1] * ce + S_app[2] * se
-        lam_app = math.degrees(math.atan2(S_y, S_x)) % 360.0
-
-        cos_sep = max(-1.0, min(1.0, self.dot(P, S_app)))
-        sep = math.degrees(math.acos(cos_sep))
-        beta_app = sep if self.dot(P, K_ecl) >= 0.0 else -sep
-
-        return {"ok": True, "reason": "",
-                "apparent_longitude_deg": lam_app,
-                "apparent_latitude_deg": beta_app,
-                "P": P}
+        
+        return {
+            "ok": ok,
+            "reason": "" if ok else "body at the horizon pole",
+            "apparent_longitude_deg": res["apparent_longitude_deg"],
+            "apparent_latitude_deg": res["apparent_latitude_deg"],
+            "P": P
+        }
 
     def altitude_deg(self, P, lst_deg):
         """Altitude of a body whose equatorial unit vector is P."""
